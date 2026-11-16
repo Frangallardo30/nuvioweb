@@ -1,9 +1,7 @@
-import { httpRequest } from "../../../core/network/httpClient.js";
+import { addonRequest } from "../../../core/network/addonRequest.js";
 
 export const SubtitleApi = {
-  async getSubtitles(url) {
-    return httpRequest(url, {
-      includeSessionAuth: false
-    });
+  async getSubtitles(url, options = {}) {
+    return addonRequest(url, { ...options, resource: "subtitles" });
   }
 };

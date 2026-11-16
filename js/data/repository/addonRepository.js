@@ -13,7 +13,10 @@ const MANIFEST_SUFFIX = "/manifest.json";
 const DEFAULT_ADDON_URLS = ["https://v3-cinemeta.strem.io", "https://opensubtitles-v3.strem.io"];
 
 export class AddonRepository {
-  constructor() {
+  constructor({ now = () => Date.now(), failureCacheMs = 15000 } = {}) {
+    this.now = now;
+    this.failureCacheMs = Math.min(60000, Math.max(1, Number(failureCacheMs) || 15000));
+    this.manifestFailureRetryAt = new Map();
     this.manifestCache = new Map();
     this.manifestErrorCache = new Map();
     this.manifestRequests = new Map();
@@ -22,6 +25,19 @@ export class AddonRepository {
     this.installedAddonsPromise = null;
     this.installedAddonsPromiseKey = "";
     this.changeListeners = new Set();
+  }
+
+  expireManifestFailures() {
+    for (const [url, retryAt] of this.manifestFailureRetryAt) {
+      if (!this.manifestErrorCache.has(url)) this.manifestFailureRetryAt.delete(url);
+      else if (this.now() >= retryAt) {
+        this.manifestErrorCache.delete(url);
+        this.manifestFailureRetryAt.delete(url);
+        // The assembled addon list must be refreshed too, otherwise an omitted
+        // provider remains absent even after its individual error has expired.
+        this.installedAddonsCache = null;
+      }
+    }
   }
 
   canonicalizeUrl(url) {
@@ -212,6 +228,7 @@ export class AddonRepository {
   }
 
   getConfiguredAddons(options = {}) {
+    this.expireManifestFailures();
     const includeDisabled = Boolean(options?.includeDisabled);
     const urls = this.getInstalledAddonUrls().filter(
       (url) => includeDisabled || this.isAddonEnabled(url)
@@ -312,6 +329,7 @@ export class AddonRepository {
   }
 
   async fetchAddon(baseUrl, options = {}) {
+    this.expireManifestFailures();
     const cleanBaseUrl = this.canonicalizeUrl(baseUrl);
     const manifestUrl = this.buildManifestUrl(cleanBaseUrl);
     const force = Boolean(options?.force);
@@ -338,6 +356,7 @@ export class AddonRepository {
         const addon = this.mapManifest(result.data, cleanBaseUrl);
         this.manifestCache.set(cleanBaseUrl, addon);
         this.manifestErrorCache.delete(cleanBaseUrl);
+        this.manifestFailureRetryAt.delete(cleanBaseUrl);
         return { status: "success", data: this.withDisplayNameOverride(addon) };
       }
 
@@ -350,10 +369,12 @@ export class AddonRepository {
       if (fallback) {
         this.manifestCache.set(cleanBaseUrl, fallback);
         this.manifestErrorCache.delete(cleanBaseUrl);
+        this.manifestFailureRetryAt.delete(cleanBaseUrl);
         return { status: "success", data: this.withDisplayNameOverride(fallback) };
       }
 
       this.manifestErrorCache.set(cleanBaseUrl, result);
+      this.manifestFailureRetryAt.set(cleanBaseUrl, this.now() + this.failureCacheMs);
       return result;
     })();
 
@@ -378,6 +399,7 @@ export class AddonRepository {
     // Failed manifests are transient runtime state. The persisted configured
     // URLs stay intact and the next explicit refresh must retry them.
     this.manifestErrorCache.clear();
+    this.manifestFailureRetryAt.clear();
     this.invalidateInstalledAddonsCache();
   }
 
@@ -394,6 +416,7 @@ export class AddonRepository {
   }
 
   async getInstalledAddons(options = {}) {
+    this.expireManifestFailures();
     const includeDisabled = Boolean(options?.includeDisabled);
     const allUrls = this.getInstalledAddonUrls();
     const enabledStates = this.getAddonEnabledStates();

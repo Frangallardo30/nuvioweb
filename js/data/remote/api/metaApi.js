@@ -1,9 +1,7 @@
-import { httpRequest } from "../../../core/network/httpClient.js";
+import { addonRequest } from "../../../core/network/addonRequest.js";
 
 export const MetaApi = {
-  async getMeta(url) {
-    return httpRequest(url, {
-      includeSessionAuth: false
-    });
+  async getMeta(url, options = {}) {
+    return addonRequest(url, { ...options, resource: "meta" });
   }
 };

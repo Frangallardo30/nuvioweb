@@ -1,9 +1,7 @@
-import { httpRequest } from "../../../core/network/httpClient.js";
+import { addonRequest } from "../../../core/network/addonRequest.js";
 
 export const StreamApi = {
-  async getStreams(url) {
-    return httpRequest(url, {
-      includeSessionAuth: false
-    });
+  async getStreams(url, options = {}) {
+    return addonRequest(url, { ...options, resource: "streams" });
   }
 };

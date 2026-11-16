@@ -1,10 +1,7 @@
-import { httpRequest } from "../../../core/network/httpClient.js";
+import { addonRequest } from "../../../core/network/addonRequest.js";
 
 export const CatalogApi = {
   async getCatalog(url, options = {}) {
-    return httpRequest(url, {
-      ...options,
-      includeSessionAuth: false
-    });
+    return addonRequest(url, { ...options, resource: "catalog" });
   }
 };
