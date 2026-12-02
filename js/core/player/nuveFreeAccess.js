@@ -1,14 +1,14 @@
 const NUVE_HOST = "plus.nuvehub.app";
 
-export async function isNuveFreeAccessPaused(sourceUrl, { signal, fetcher = fetch } = {}) {
+export async function resolveNuvePauseClipUrl(sourceUrl, { signal, fetcher = fetch } = {}) {
   let source;
   try {
     source = new URL(sourceUrl);
   } catch {
-    return false;
+    return null;
   }
   if (source.protocol !== "https:" || source.hostname !== NUVE_HOST || signal?.aborted) {
-    return false;
+    return null;
   }
 
   const request = new AbortController();
@@ -23,15 +23,15 @@ export async function isNuveFreeAccessPaused(sourceUrl, { signal, fetcher = fetc
       cache: "no-store",
       signal: request.signal
     });
-    if (!response.ok || !response.redirected || request.signal.aborted) return false;
+    if (!response.ok || !response.redirected || request.signal.aborted) return null;
     const destination = new URL(response.url);
-    return (
-      destination.protocol === "https:" &&
+    return destination.protocol === "https:" &&
       destination.hostname === NUVE_HOST &&
       destination.pathname.endsWith("/gratuito-pausado.mp4")
-    );
+      ? destination.href
+      : null;
   } catch {
-    return false;
+    return null;
   } finally {
     clearTimeout(timeout);
     signal?.removeEventListener("abort", abort);

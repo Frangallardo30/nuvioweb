@@ -2,7 +2,7 @@ import { BrowserOfflineDownloadOptions } from "../../components/browserOfflineDo
 import { filterFilenameStreams } from "../../../core/streams/filenameStreamPolicy.js";
 import { renderFilenamePlaybackBadge } from "../../components/filenamePlaybackBadge.js";
 import { selectedPlaybackTask } from "../../../core/player/selectedPlaybackTask.js";
-import { isNuveFreeAccessPaused } from "../../../core/player/nuveFreeAccess.js";
+import { resolveNuvePauseClipUrl } from "../../../core/player/nuveFreeAccess.js";
 import { SelectedStreamDelivery } from "../../../core/player/selectedStreamDelivery.js";
 
 import {
@@ -2440,6 +2440,7 @@ export const PlayerScreen = {
     this.lastPlaybackProgressAt = Date.now();
     this.playbackTransitionLightweight = false;
     this.hasPresentedPlaybackFrame = false;
+    this.providerNoticePlayback = false;
     this.startupErrorTitle = "";
     this.startupErrorMessage = "";
     this.startupErrorMediaCode = 0;
@@ -2691,7 +2692,12 @@ export const PlayerScreen = {
   rememberSelectedStreamPreference(streamCandidate) {
     const prefContentId = String(this.params?.itemId || "").trim();
     const prefVideoId = String(this.params?.videoId || this.params?.itemId || "").trim();
-    if (this.offlineDownloadId || !streamCandidate?.id || !prefContentId) {
+    if (
+      this.providerNoticePlayback ||
+      this.offlineDownloadId ||
+      !streamCandidate?.id ||
+      !prefContentId
+    ) {
       return;
     }
     StreamPreferencesStore.set(prefContentId, prefVideoId, streamCandidate.id, {
@@ -6687,10 +6693,15 @@ export const PlayerScreen = {
       details = null
     } = {}
   ) {
+    const providerNoticeFailed = this.providerNoticePlayback && !this._preparingSelectedSource;
+    if (providerNoticeFailed) {
+      message = t("player_nuve_access_paused_help", {}, "Nuve+ paused free access to this stream.");
+      reason = "nuve-free-access-paused";
+    }
     if (
       this.params?.prepareSelectedSource &&
       (this._preparingSelectedSource || !this.hasPresentedPlaybackFrame) &&
-      (reason !== "nuve-free-access-paused" || this.params.automaticSourceSelection) &&
+      !providerNoticeFailed &&
       !this.playerBackNavigationInProgress
     ) {
       void this.advanceAfterSelectedSourceFailure(message, {
@@ -9847,6 +9858,7 @@ export const PlayerScreen = {
       }
       // Fire-and-forget scrobble start (debounced internally)
       if (
+        !this.providerNoticePlayback &&
         TrackingScrobbleService.isEnabled() &&
         !PlayerController.shouldSuppressOfflineProgress()
       ) {
@@ -9896,6 +9908,7 @@ export const PlayerScreen = {
       }
       // Immediate scrobble pause
       if (
+        !this.providerNoticePlayback &&
         TrackingScrobbleService.isEnabled() &&
         !PlayerController.shouldSuppressOfflineProgress()
       ) {
@@ -12014,6 +12027,7 @@ export const PlayerScreen = {
       preservePlaybackState = false,
       preservePendingRestore = false,
       forceEngine = null,
+      providerNotice = false,
       requestedAudioIndex = null,
       sourceCandidate: explicitSourceCandidate = null,
       mountToken = null
@@ -12039,6 +12053,8 @@ export const PlayerScreen = {
 
     if (urlGeneration !== this._playbackUrlGeneration || this.playerBackNavigationInProgress)
       return;
+    const wasProviderNotice = this.providerNoticePlayback;
+    this.providerNoticePlayback = providerNotice;
     if (this.offlineObjectUrl && String(streamUrl) !== this.offlineObjectUrl) {
       this.releaseOfflineObjectUrl();
     }
@@ -12086,7 +12102,11 @@ export const PlayerScreen = {
       allowPlayback: allowPlaybackDuringStartupAudioGate
     });
     this.cancelSeekPreview({ commit: false });
-    if (preservePlaybackState) {
+    if (providerNotice) {
+      this.pendingPlaybackRestore = null;
+    } else if (wasProviderNotice) {
+      this.pendingPlaybackRestore = buildPendingPlaybackRestore(this.params);
+    } else if (preservePlaybackState) {
       const restoreTimeSeconds = this.getPlaybackCurrentSeconds();
       const video = PlayerController.video;
       const hasExistingResumeRestore = Boolean(
@@ -12153,6 +12173,13 @@ export const PlayerScreen = {
     this.lastTrackWarmupAt = Date.now();
     const playbackContext = {
       ...this.buildPlaybackContext(sourceCandidate),
+      ...(providerNotice && {
+        itemId: null,
+        videoId: null,
+        mediaSourceType: "video/mp4",
+        requestHeaders: {},
+        playbackPlan: null
+      }),
       forceEngine
     };
     const startPlaybackBeforeAncillaryProbes = Boolean(didReplaceBrowserMediaSession);
@@ -12162,8 +12189,10 @@ export const PlayerScreen = {
         sourceCandidate
       });
     }
-    this.loadSubtitles();
-    this.loadManifestTrackDataForCurrentStream(this.activePlaybackUrl);
+    if (!providerNotice) {
+      this.loadSubtitles();
+      this.loadManifestTrackDataForCurrentStream(this.activePlaybackUrl);
+    }
     this.startTrackDiscoveryWindow({
       durationMs: 7000
     });
@@ -12544,25 +12573,23 @@ export const PlayerScreen = {
         entry.id === streamCandidate.id ? { ...entry, ...streamCandidate } : entry
       );
     }
-    const freeAccessPaused = await isNuveFreeAccessPaused(targetUrl, {
+    const noticeUrl = await resolveNuvePauseClipUrl(targetUrl, {
       signal: this._selectedSourceAbort.signal
     });
     if (!isCurrent()) return;
-    if (freeAccessPaused) {
-      this._preparingSelectedSource = false;
-      if (this.hasPresentedPlaybackFrame) {
-        PlayerController.pause();
-        this.paused = true;
-      }
-      this.showStartupError(
-        t("player_nuve_access_paused_help", {}, "Nuve+ paused free access to this stream."),
-        { reason: "nuve-free-access-paused", playbackUrl: targetUrl, streamCandidate }
-      );
-      return;
-    }
     let delivery;
     try {
-      delivery = await this.prepareResolvedCandidatePlayback(streamCandidate, targetUrl, isCurrent);
+      if (noticeUrl) {
+        this.params.playbackPlan = null;
+        this.params.unverifiedPlayback = null;
+        delivery = { url: noticeUrl };
+      } else {
+        delivery = await this.prepareResolvedCandidatePlayback(
+          streamCandidate,
+          targetUrl,
+          isCurrent
+        );
+      }
     } catch (error) {
       if (isCurrent())
         this.showStartupError(error?.message || "Unable to prepare this stream.", {
@@ -12576,11 +12603,13 @@ export const PlayerScreen = {
     if (!delivery || !isCurrent()) return;
     targetUrl = delivery.url;
     this._preparingSelectedSource = false;
-    this.activePlaybackUrl = targetUrl;
+    if (!noticeUrl && !this.providerNoticePlayback) this.activePlaybackUrl = targetUrl;
     try {
       await this.playStreamByUrl(targetUrl, {
         ...options,
         mountToken,
+        providerNotice: Boolean(noticeUrl),
+        forceEngine: noticeUrl ? "native-file" : options.forceEngine,
         sourceCandidate: streamCandidate
       });
     } catch (error) {
@@ -20425,14 +20454,19 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
   async handlePlaybackEnded() {
     if (PlayerController.isClientRemuxRestoring()) return;
     // Immediate scrobble stop (may trigger mark-as-watched)
-    if (TrackingScrobbleService.isEnabled() && !PlayerController.shouldSuppressOfflineProgress()) {
+    if (
+      !this.providerNoticePlayback &&
+      TrackingScrobbleService.isEnabled() &&
+      !PlayerController.shouldSuppressOfflineProgress()
+    ) {
       TrackingScrobbleService.stop(this.buildScrobbleContext());
     }
     this.clearPlaybackStallGuard();
     this.releaseStartupAudioGate({ resume: false });
     const settings = PlayerSettingsStore.get();
     const autoplayEnabled = Boolean(settings.autoplayNextEpisode);
-    const canAutoplayNext = autoplayEnabled && this.hasPlaybackReachedNaturalEnd();
+    const canAutoplayNext =
+      !this.providerNoticePlayback && autoplayEnabled && this.hasPlaybackReachedNaturalEnd();
     if (canAutoplayNext) {
       const nextEpisode = this.resolveNextEpisodeInfo();
       if (
@@ -20458,7 +20492,7 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
     // player on its own last frame while an episode went back to Detail. The
     // destination was never about the type: Back already answers it, and a
     // Player entry carrying an itemId is the one with a Detail page behind it.
-    if (this.params?.itemId) {
+    if (this.params?.itemId && !this.providerNoticePlayback) {
       void Router.navigate("detail", this.buildDetailRouteParamsFromPlayer(), {
         skipStackPush: true,
         replaceHistory: true

@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isNuveFreeAccessPaused } from "./nuveFreeAccess.js";
+import { resolveNuvePauseClipUrl } from "./nuveFreeAccess.js";
 
 const source = "https://plus.nuvehub.app/source";
 const paused = "https://plus.nuvehub.app/notice/gratuito-pausado.mp4";
 
 test("recognizes Nuve's paused-access redirect and releases the response body", async () => {
   let cancelled = false;
-  const result = await isNuveFreeAccessPaused(source, {
+  const result = await resolveNuvePauseClipUrl(source, {
     fetcher: async (url, options) => {
       assert.equal(url, source);
       assert.equal(options.headers.Range, "bytes=0-0");
@@ -24,7 +24,7 @@ test("recognizes Nuve's paused-access redirect and releases the response body", 
       };
     }
   });
-  assert.equal(result, true);
+  assert.equal(result, paused);
   assert.equal(cancelled, true);
 });
 
@@ -35,24 +35,24 @@ test("keeps ordinary redirects, network failures, and other providers on the nor
     { ok: true, redirected: true, url: "https://other.test/gratuito-pausado.mp4" },
     { ok: false, redirected: true, url: paused }
   ]) {
-    assert.equal(await isNuveFreeAccessPaused(source, { fetcher: async () => response }), false);
+    assert.equal(await resolveNuvePauseClipUrl(source, { fetcher: async () => response }), null);
   }
   assert.equal(
-    await isNuveFreeAccessPaused(source, {
+    await resolveNuvePauseClipUrl(source, {
       fetcher: async () => {
         throw new TypeError("Failed to fetch");
       }
     }),
-    false
+    null
   );
   let called = false;
   const fetcher = async () => {
     called = true;
   };
-  assert.equal(await isNuveFreeAccessPaused("https://other.test/source", { fetcher }), false);
+  assert.equal(await resolveNuvePauseClipUrl("https://other.test/source", { fetcher }), null);
   assert.equal(
-    await isNuveFreeAccessPaused(source, { fetcher, signal: AbortSignal.abort() }),
-    false
+    await resolveNuvePauseClipUrl(source, { fetcher, signal: AbortSignal.abort() }),
+    null
   );
   assert.equal(called, false);
 });
