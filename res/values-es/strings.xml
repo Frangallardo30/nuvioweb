@@ -553,6 +553,8 @@
     <string name="player_via">vía %1$s</string>
     <string name="player_subtitle_delay">Retraso de subtítulos</string>
     <string name="player_error_title">Error de reproducción</string>
+    <string name="player_free_access_paused">Acceso gratuito en pausa</string>
+    <string name="player_nuve_access_paused_help">Nuve+ pausó el acceso gratuito a esta fuente.</string>
     <string name="player_error_details">Detalles del error de reproducción</string>
     <string name="player_go_back">Volver</string>
     <string name="player_speed_title">Velocidad de reproducción</string>

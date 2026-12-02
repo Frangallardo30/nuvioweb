@@ -1567,6 +1567,8 @@
     <string name="player_subtitle_delay">Subtitles Delay</string>
     <string name="subtitle_delay_reset">Reset Delay</string>
     <string name="player_error_title">Playback Error</string>
+    <string name="player_free_access_paused">Free access paused</string>
+    <string name="player_nuve_access_paused_help">Nuve+ paused free access to this stream.</string>
     <string name="player_error_details">Playback error details</string>
     <string name="player_go_back">Go Back</string>
     <string name="player_speed_title">Playback Speed</string>

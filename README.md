@@ -32,6 +32,8 @@ NuvioWeb is based on the original Nuvio project and preserves credit and attribu
 
 ## Development
 
+Track pending fixes and experimental branches in the [task list](docs/tasks/README.md).
+
 ### Prerequisites
 
 - Node.js
