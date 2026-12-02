@@ -1299,6 +1299,8 @@
     <string name="season_episode_format">T%1$d E%2$d</string>
     <string name="player_subtitle_delay">Retraso de Subtítulos</string>
     <string name="player_error_title">Error de Reproducción</string>
+    <string name="player_free_access_paused">Acceso gratuito en pausa</string>
+    <string name="player_nuve_access_paused_help">Nuve+ pausó el acceso gratuito a esta fuente.</string>
     <string name="player_error_details">Detalles del error de reproducción</string>
     <string name="player_go_back">Volver</string>
     <string name="player_speed_title">Velocidad de Reproducción</string>

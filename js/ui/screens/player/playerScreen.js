@@ -2,6 +2,7 @@ import { BrowserOfflineDownloadOptions } from "../../components/browserOfflineDo
 import { filterFilenameStreams } from "../../../core/streams/filenameStreamPolicy.js";
 import { renderFilenamePlaybackBadge } from "../../components/filenamePlaybackBadge.js";
 import { selectedPlaybackTask } from "../../../core/player/selectedPlaybackTask.js";
+import { isNuveFreeAccessPaused } from "../../../core/player/nuveFreeAccess.js";
 import { SelectedStreamDelivery } from "../../../core/player/selectedStreamDelivery.js";
 
 import {
@@ -2439,6 +2440,7 @@ export const PlayerScreen = {
     this.lastPlaybackProgressAt = Date.now();
     this.playbackTransitionLightweight = false;
     this.hasPresentedPlaybackFrame = false;
+    this.startupErrorTitle = "";
     this.startupErrorMessage = "";
     this.startupErrorMediaCode = 0;
     this.startupErrorDetails = [];
@@ -6445,6 +6447,7 @@ export const PlayerScreen = {
   },
 
   clearStartupError() {
+    this.startupErrorTitle = "";
     this.startupErrorMessage = "";
     this.startupErrorMediaCode = 0;
     this.startupErrorDetails = [];
@@ -6687,6 +6690,7 @@ export const PlayerScreen = {
     if (
       this.params?.prepareSelectedSource &&
       (this._preparingSelectedSource || !this.hasPresentedPlaybackFrame) &&
+      (reason !== "nuve-free-access-paused" || this.params.automaticSourceSelection) &&
       !this.playerBackNavigationInProgress
     ) {
       void this.advanceAfterSelectedSourceFailure(message, {
@@ -6704,6 +6708,10 @@ export const PlayerScreen = {
     }
     this.reportPlaybackStartupDiagnostics?.(reason || "startup-error");
     StartupLoadingOverlay.finish("error");
+    this.startupErrorTitle =
+      reason === "nuve-free-access-paused"
+        ? t("player_free_access_paused", {}, "Free access paused")
+        : "";
     this.startupErrorMessage =
       String(message || "").trim() || t("player_error_playback_fallback", {}, "Playback error");
     this.startupErrorMediaCode = Number(mediaErrorCode || 0);
@@ -7256,8 +7264,8 @@ export const PlayerScreen = {
     this.uiRefs?.root?.classList.toggle("player-presentation-error", visible);
     overlay.innerHTML = `
       <div class="player-startup-error-shell">
-        <div class="player-startup-error-title">${escapeHtml(t("player_error_title", {}, "Playback Error"))}</div>
-        <div class="player-startup-error-message">${escapeHtml(t("player_error_recovery_help", {}, "Try again or choose another source."))}</div>
+        <div class="player-startup-error-title">${escapeHtml(this.startupErrorTitle || t("player_error_title", {}, "Playback Error"))}</div>
+        <div class="player-startup-error-message">${escapeHtml(this.startupErrorTitle ? message : t("player_error_recovery_help", {}, "Try again or choose another source."))}</div>
         ${
           detailLines.length || message
             ? `
@@ -12535,6 +12543,22 @@ export const PlayerScreen = {
       this.streamCandidates = this.streamCandidates.map((entry) =>
         entry.id === streamCandidate.id ? { ...entry, ...streamCandidate } : entry
       );
+    }
+    const freeAccessPaused = await isNuveFreeAccessPaused(targetUrl, {
+      signal: this._selectedSourceAbort.signal
+    });
+    if (!isCurrent()) return;
+    if (freeAccessPaused) {
+      this._preparingSelectedSource = false;
+      if (this.hasPresentedPlaybackFrame) {
+        PlayerController.pause();
+        this.paused = true;
+      }
+      this.showStartupError(
+        t("player_nuve_access_paused_help", {}, "Nuve+ paused free access to this stream."),
+        { reason: "nuve-free-access-paused", playbackUrl: targetUrl, streamCandidate }
+      );
+      return;
     }
     let delivery;
     try {

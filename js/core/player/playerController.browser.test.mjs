@@ -425,6 +425,28 @@ test("client route offers no native/adaptive engine fallback", () => {
   }
 });
 
+test("video error logs retain the client remux reason without logging source URLs", () => {
+  const controller = Object.create(PlayerController);
+  controller.videoElementListeners = [];
+  controller.playbackEngine = "client-remux";
+  const video = new EventTarget();
+  const logs = [];
+  const originalError = console.error;
+  console.error = (...args) => logs.push(args);
+  try {
+    controller.bindVideoElement(video);
+    controller.reportClientRemuxError("range-response-invalid");
+    controller.reportClientRemuxError("https://private.test/token");
+    assert.equal(logs[0][1].remuxReason, "range-response-invalid");
+    assert.equal(logs[0][1].mediaErrorCode, 4);
+    assert.equal("remuxReason" in logs[1][1], false);
+    assert.doesNotMatch(JSON.stringify(logs), /private\.test/);
+  } finally {
+    console.error = originalError;
+    controller.unbindVideoElementListeners();
+  }
+});
+
 test("client startup diagnostics retain bounded playback facts and exclude source data", () => {
   const previous = { clientRemux: PlayerController.clientRemux, video: PlayerController.video };
   try {

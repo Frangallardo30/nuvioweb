@@ -1718,6 +1718,14 @@ export const PlayerController = {
         mediaErrorCode,
         playbackEngine: this.playbackEngine
       };
+      const remuxReason = e?.detail?.reason;
+      if (
+        this.playbackEngine === "client-remux" &&
+        typeof remuxReason === "string" &&
+        /^[a-z0-9-]{1,64}$/.test(remuxReason)
+      ) {
+        diagnostic.remuxReason = remuxReason;
+      }
       console.error("Video error:", diagnostic);
     });
 
